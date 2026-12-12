@@ -17,6 +17,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
       - name: Verify and publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -31,6 +38,11 @@ jobs:
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$apk" == "TaiwanIPTV-${tag^^}.apk" ]]
           unzip -tq "$apk"
+          cert=39aaa24a23020c21ed6716c15b7ac8450e1b82771fa1d97b9979aa3350f3bec9
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          "$sdk/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | grep -F "certificate SHA-256 digest: $cert"
+          "$sdk/build-tools/35.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "name='tw.local.iptv' versionCode='$code' versionName='${tag#v}'" "$RUNNER_TEMP/apk-badging.txt"
           python3 - <<'PY'
           import hashlib,json,pathlib
           d=json.load(open('version.json')); p=pathlib.Path(d['filename'])
@@ -40,16 +52,23 @@ jobs:
           PY
           git fetch origin main
           old=$(git show origin/main:version.json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["versionCode"])' 2>/dev/null || echo 0)
-          if (( code <= old )); then echo 'Version already published or stale'; exit 0; fi
+          if (( code < old )); then echo 'Stale version rejected'; exit 1; fi
+          if (( code == old )); then
+            git show origin/main:version.json > "$RUNNER_TEMP/previous-version.json"
+            cmp version.json "$RUNNER_TEMP/previous-version.json"
+          fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'Release exists; verifying asset instead of overwriting.'
           else
             gh release create "$tag" "$apk" SHA256SUMS --repo "$GITHUB_REPOSITORY" --target main --title "台灣 IPTV $tag" --notes '正式簽章 APK。Android 6.0 以上。' --draft
-            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           fi
           verify=$(mktemp -d)
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$apk" --dir "$verify"
           cmp "$apk" "$verify/$apk"
+          if [ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)" = true ]; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          fi
+          if (( code == old )); then echo 'Already published, verified again'; exit 0; fi
           cp version.json "$RUNNER_TEMP/version.json"
           cd ..
           git switch -C main origin/main
