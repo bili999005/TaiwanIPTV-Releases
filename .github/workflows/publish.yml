@@ -1,0 +1,61 @@
+name: Publish verified APK
+on:
+  push:
+    branches: [release-packages]
+    paths: ['packages/**', '.github/workflows/publish.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publish-apk
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release-packages'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd packages
+          sha256sum -c SHA256SUMS
+          tag=$(python3 -c 'import json; print(json.load(open("version.json"))["tag"])')
+          apk=$(python3 -c 'import json; print(json.load(open("version.json"))["filename"])')
+          code=$(python3 -c 'import json; print(json.load(open("version.json"))["versionCode"])')
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$apk" == "TaiwanIPTV-${tag^^}.apk" ]]
+          unzip -tq "$apk"
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          d=json.load(open('version.json')); p=pathlib.Path(d['filename'])
+          assert p.stat().st_size==d['size']
+          assert hashlib.sha256(p.read_bytes()).hexdigest()==d['sha256']
+          assert d['url']=='https://github.com/bili999005/TaiwanIPTV-Releases/releases/download/'+d['tag']+'/'+d['filename']
+          PY
+          git fetch origin main
+          old=$(git show origin/main:version.json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["versionCode"])' 2>/dev/null || echo 0)
+          if (( code <= old )); then echo 'Version already published or stale'; exit 0; fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release exists; verifying asset instead of overwriting.'
+          else
+            gh release create "$tag" "$apk" SHA256SUMS --repo "$GITHUB_REPOSITORY" --target main --title "台灣 IPTV $tag" --notes '正式簽章 APK。Android 6.0 以上。' --draft
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          fi
+          verify=$(mktemp -d)
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$apk" --dir "$verify"
+          cmp "$apk" "$verify/$apk"
+          cp version.json "$RUNNER_TEMP/version.json"
+          cd ..
+          git switch -C main origin/main
+          cp "$RUNNER_TEMP/version.json" version.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add version.json
+          git commit -m "Publish verified APK $tag metadata"
+          git push origin main
