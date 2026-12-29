@@ -3,11 +3,11 @@
   "package": "tw.local.iptv",
   "edition": "private",
   "minSdk": 23,
-  "tag": "v1.2.63",
-  "filename": "TaiwanIPTV-V1.2.63.apk",
-  "versionName": "1.2.63",
-  "versionCode": 121,
-  "size": 55459162,
-  "sha256": "e99a48bb4237412974e0a3d9e2607db941a01707a5503b17c9ede726e0b8fdfa",
-  "url": "https://github.com/bili999005/TaiwanIPTV-Releases/releases/download/v1.2.63/TaiwanIPTV-V1.2.63.apk"
+  "tag": "v1.2.69",
+  "filename": "TaiwanIPTV-V1.2.69.apk",
+  "versionName": "1.2.69",
+  "versionCode": 127,
+  "size": 55467354,
+  "sha256": "0aaa351e10efe82da22cdc1b9328f09ecb4dce29b16f98200087991abb78ec75",
+  "url": "https://github.com/bili999005/TaiwanIPTV-Releases/releases/download/v1.2.69/TaiwanIPTV-V1.2.69.apk"
 }
